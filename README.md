@@ -18,7 +18,7 @@ It is more or less an optimization problem, where one can find and prove the opt
 The proof uses the expected number of collisions in a row ($\le N/w$) using Markov's inequality to turn that into a probability. It is worked out step by step in the report and the slides.
 
 ## Run the demo
-**[Try the interactive demo](https://YOUR-USERNAME.github.io/count-min-sketch/)** &nbsp;
+**[interactive demo](https://shinjam2912.github.io/Count-min-sketch/)** &nbsp;
 How to use it:
 
 1. Click an item on the left to add it to the stream, or press *Start* for a random stream. The solid arrows show the counters it increases.
