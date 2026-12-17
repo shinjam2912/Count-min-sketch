@@ -18,6 +18,7 @@ It is more or less an optimization problem, where one can find and prove the opt
 The proof uses the expected number of collisions in a row ($\le N/w$) using Markov's inequality to turn that into a probability. It is worked out step by step in the report and the slides.
 
 ## Run the demo
+**[Try the interactive demo](https://YOUR-USERNAME.github.io/count-min-sketch/)** &nbsp;
 How to use it:
 
 1. Click an item on the left to add it to the stream, or press *Start* for a random stream. The solid arrows show the counters it increases.
@@ -37,3 +38,7 @@ Use the sliders to change the width $w$ and the number of rows $d$, and watch ho
 
 - G. Cormode and S. Muthukrishnan, *An improved data stream summary: the count-min sketch and its applications*, Journal of Algorithms 55(1), 58-75, 2005.
 - J. L. Carter and M. N. Wegman, *Universal classes of hash functions*, Journal of Computer and System Sciences 18(2), 143-154, 1979.
+
+
+
+
