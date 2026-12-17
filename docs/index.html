@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Count-Min Sketch: Frequency Demo</title>
+<style>
+:root{--bg:#fff;--fg:#111;--line:#999;--hit:#ffe98a;--q:#bfe3ff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161616;--fg:#eee;--line:#777;--hit:#6b5a00;--q:#1d4a6e}}
+:root[data-theme="dark"]{--bg:#161616;--fg:#eee;--line:#777;--hit:#6b5a00;--q:#1d4a6e}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,Arial,sans-serif;max-width:900px;margin:0 auto;padding:12px;line-height:1.4}
+h1{font-size:1.4rem}h2{font-size:1.1rem;margin:20px 0 6px}
+.wrap{overflow-x:auto}
+button,select,input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);padding:3px 8px;margin:2px}
+.row{margin:6px 0}#msg{margin-top:6px}
+svg text{fill:var(--fg);font-size:13px;font-family:inherit}
+svg .sm{font-size:10px}
+svg .cell{fill:var(--bg);stroke:var(--line)}
+svg .cell.hit{fill:var(--hit)}svg .cell.q{fill:var(--q)}
+svg .cell.min{stroke:var(--fg);stroke-width:2.5}
+svg .al,svg .ar{stroke:var(--fg);stroke-width:1.5}
+svg .ar{stroke-dasharray:4 3}
+svg g.click{cursor:pointer}
+</style>
+</head>
+<body>
+<h1>Count-Min Sketch: counting item frequencies</h1>
+<p>The sketch is one column of counters (the d rows are stacked one after another). Each item is hashed to one counter in every row.</p>
+<ol>
+<li>Click an item on the left to add it to the stream.  Solid arrows show the counters it increases.</li>
+<li>Click an item on the right to query it. Dashed arrows point to its counters, blue cells.</li>
+<li>Left numbers are the true counts, right numbers are the sketch estimates.</li>
+</ol>
+
+<h2>Settings (changing these resets the sketch)</h2>
+<div class="row">
+Columns w: <input id="w" type="range" min="3" max="12" value="6"> <span id="wv">6</span>
+&nbsp; Rows d: <input id="d" type="range" min="1" max="5" value="3"> <span id="dv">3</span>
+</div>
+<div class="row">
+Number of different items: <select id="n"><option>12</option><option>100</option><option>1000</option><option>10000</option></select>
+&nbsp; Speed: <select id="sp"><option value="1000:1">slow</option><option value="200:1" selected>medium</option><option value="100:5">fast</option></select>
+</div>
+<div class="row">
+<button id="go">Start</button>
+<button id="one">Add 1 random event</button>
+<button id="hund">Add 100 events</button>
+<button id="rst">Reset</button>
+</div>
+
+<div class="wrap"><svg id="svg" width="100%" style="min-width:600px"></svg></div>
+<p id="info"></p>
+
+<h2>Query result</h2>
+<div id="msg">Click an item on the right.</div>
+
+<h2>Memory and accuracy</h2>
+<p id="mem"></p>
+
+<script>
+const NAMES=["192.168.0.1","10.0.0.7","172.16.4.2","203.0.113.5","198.51.100.9","192.0.2.44","10.1.2.3","172.20.0.8","192.168.1.10","10.10.10.10","203.0.113.77","198.51.100.23"];
+const P=2147483647;
+let w,d,n,A,B,T,truth,N,cum,distinct,others,last=-1,qid=-1,timer=null,pending=false;
+const $=id=>document.getElementById(id);
+const name=i=>i<12?NAMES[i]:"Item "+(i+1);
+const h=(r,i)=>((A[r]*i+B[r])%P)%w;
+const cells=i=>Array.from({length:d},(_,r)=>T[r][h(r,i)]);
+const est=i=>Math.min(...cells(i));
+
+function reset(){
+  w=+$('w').value;d=+$('d').value;n=+$('n').value;
+  $('wv').textContent=w;$('dv').textContent=d;
+  A=[];B=[];
+  for(let r=0;r<d;r++){A.push(1+Math.floor(Math.random()*(P-1)));B.push(Math.floor(Math.random()*P));}
+  T=Array.from({length:d},()=>new Array(w).fill(0));
+  truth=new Array(n).fill(0);N=0;distinct=0;others=0;last=-1;qid=-1;
+  cum=[];let s=0;for(let i=0;i<n;i++){s+=1/(i+1);cum.push(s);}
+  $('msg').textContent='Click an item on the right.';
+  draw();
+}
+function pickRandom(){
+  const x=Math.random()*cum[n-1];let lo=0,hi=n-1;
+  while(lo<hi){const m=(lo+hi)>>1;if(cum[m]<x)lo=m+1;else hi=m;}
+  return lo;
+}
+function play(i){
+  for(let r=0;r<d;r++)T[r][h(r,i)]++;
+  if(truth[i]++===0)distinct++;
+  if(i>=12)others++;
+  N++;last=i;
+}
+function playId(i){play(i);draw();}
+function playOther(){play(12+Math.floor(Math.random()*(n-12)));draw();}
+
+function draw(){
+  const cH=d*w<=24?24:d*w<=40?18:14,gap=10,iH=28,L=n>12?13:12,X=300,CW=110;
+  const colH=d*w*cH+(d-1)*gap,listH=L*iH,bodyH=Math.max(colH,listH);
+  const colY=40+(bodyH-colH)/2,listY=40+(bodyH-listH)/2;
+  const cy=(r,c)=>colY+(r*w+c)*cH+r*gap+cH/2;
+  const iy=k=>listY+k*iH+iH/2;
+  const lc=last>=0?Array.from({length:d},(_,r)=>h(r,last)):[];
+  const qc=qid>=0?Array.from({length:d},(_,r)=>h(r,qid)):[];
+  const qm=qid>=0?est(qid):-1;
+
+  let s='<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--fg)"/></marker></defs>';
+  s+='<text x="185" y="22" text-anchor="end" font-weight="bold">Items seen (true count)</text>';
+  s+='<text x="355" y="22" text-anchor="middle" font-weight="bold">Counters</text>';
+  s+='<text x="520" y="22" font-weight="bold">Query (estimate)</text>';
+
+  for(let r=0;r<d;r++)for(let c=0;c<w;c++){
+    let cl='cell';
+    if(lc[r]===c)cl+=' hit';
+    if(qc[r]===c)cl+=' q'+(T[r][c]===qm?' min':'');
+    const y=cy(r,c)-cH/2;
+    s+='<rect class="'+cl+'" x="'+X+'" y="'+y+'" width="'+CW+'" height="'+cH+'"/>';
+    s+='<text class="sm" x="'+(X+6)+'" y="'+(y+cH/2+3)+'">r'+(r+1)+' c'+c+'</text>';
+    s+='<text x="'+(X+CW-10)+'" y="'+(y+cH/2+4)+'" text-anchor="end" font-weight="bold">'+T[r][c]+'</text>';
+  }
+  if(last>=0){const k=last<12?last:12;
+    for(let r=0;r<d;r++)s+='<line class="al" x1="192" y1="'+iy(k)+'" x2="'+(X-2)+'" y2="'+cy(r,lc[r])+'" marker-end="url(#m)"/>';}
+  if(qid>=0){
+    for(let r=0;r<d;r++)s+='<line class="ar" x1="516" y1="'+iy(qid)+'" x2="'+(X+CW+2)+'" y2="'+cy(r,qc[r])+'" marker-end="url(#m)"/>';}
+
+  for(let k=0;k<L;k++){
+    const isO=k===12,y=iy(k);
+    const lab=isO?'Other items ('+others+')':NAMES[k]+' ('+truth[k]+')';
+    const bold=isO?last>=12:last===k;
+    s+='<g class="click" onclick="'+(isO?'playOther()':'playId('+k+')')+'"><rect x="0" y="'+(y-iH/2)+'" width="190" height="'+iH+'" fill="none" pointer-events="all"/>'+
+       '<text x="185" y="'+(y+4)+'" text-anchor="end"'+(bold?' font-weight="bold"':'')+'>'+lab+'</text></g>';
+    if(!isO)s+='<g class="click" onclick="query('+k+')"><rect x="516" y="'+(y-iH/2)+'" width="200" height="'+iH+'" fill="none" pointer-events="all"/>'+
+       '<text x="520" y="'+(y+4)+'"'+(qid===k?' font-weight="bold"':'')+'>'+NAMES[k]+': '+est(k)+'</text></g>';
+  }
+  const sv=$('svg');
+  sv.setAttribute('viewBox','0 0 720 '+(bodyH+60));
+  sv.innerHTML=s;
+
+  const eps=Math.E/w,del=Math.exp(-d);
+  $('info').innerHTML='Events so far: N = '+N+(last>=0?'. Last event: '+name(last)+'.':'.')+
+    '<br><b>N</b> = total events so far. <b>w</b> = counters per row ('+w+'). <b>d</b> = number of rows ('+d+').'+
+    '<br><b>ε</b> = e/w = '+eps.toFixed(3)+': the error allowed, as a fraction of N. <b>δ</b> = e<sup>−d</sup> = '+del.toFixed(3)+': the chance the guarantee fails.'+
+    '<br><b>Guarantee:</b> with probability at least 1 − δ, estimate ≤ true count + εN. Right now εN = '+(eps*N).toFixed(1)+', so an estimate may be at most '+(eps*N).toFixed(1)+' above the true count.'+
+    '<br><b>Why (Markov inequality):</b> in one row, the extra count X comes from other items sharing the counter. X ≥ 0 and E[X] ≤ N/w, so Pr[X ≥ εN] ≤ E[X]/(εN) ≤ 1/e. The estimate is off by more than εN only if all d rows are, which has probability (1/e)<sup>d</sup> = δ.';
+
+  let maxE=0,under=0,over=0;
+  for(let i=0;i<n;i++){
+    if(!truth[i])continue;
+    const e=est(i)-truth[i];
+    if(e<0)under++;if(e>maxE)maxE=e;if(e>eps*N)over++;
+  }
+  $('mem').innerHTML='Sketch: '+(d*w)+' counters, always the same size.<br>'+
+    'Exact table: '+distinct+' different items stored so far, and it keeps growing with new items. '+
+    'Try 10000 items at fast speed to see the sketch stay the same size.<br>'+
+    'Underestimates: '+under+' (always 0). Largest overestimate: '+maxE+'. Items above the εN bound: '+over+'.';
+}
+function query(i){
+  qid=i;draw();
+  let m='<b>'+name(i)+'</b>: true count '+truth[i]+', estimate '+est(i)+' = minimum of ('+cells(i).join(', ')+').<br>';
+  for(let r=0;r<d;r++){
+    const c=h(r,i),o=[];
+    for(let j=0;j<n;j++)if(j!==i&&truth[j]&&h(r,j)===c)o.push(j);
+    m+='row '+(r+1)+', column '+c+': counter '+T[r][c]+
+      (o.length?', also counts: '+o.slice(0,4).map(name).join(', ')+(o.length>4?' and '+(o.length-4)+' more':''):', no other item shares this cell')+'<br>';
+  }
+  $('msg').innerHTML=m;
+}
+function refresh(){
+  if(pending)return;pending=true;
+  setTimeout(()=>{pending=false;draw();},120);
+}
+function start(){
+  const [ms,k]=$('sp').value.split(':').map(Number);
+  timer=setInterval(()=>{for(let j=0;j<k;j++)play(pickRandom());refresh();},ms);
+  $('go').textContent='Pause';
+}
+function stop(){clearInterval(timer);timer=null;$('go').textContent='Start';}
+
+$('go').onclick=()=>timer?stop():start();
+$('one').onclick=()=>{play(pickRandom());draw();};
+$('hund').onclick=()=>{for(let j=0;j<100;j++)play(pickRandom());draw();};
+$('rst').onclick=reset;
+['w','d','n'].forEach(id=>$(id).onchange=reset);
+['w','d'].forEach(id=>$(id).oninput=()=>$(id+'v').textContent=$(id).value);
+$('sp').onchange=()=>{if(timer){stop();start();}};
+reset();
+</script>
+</body>
+</html>
